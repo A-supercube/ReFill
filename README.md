@@ -1,16 +1,24 @@
-# flutter_sample_project
+# ReFill — Resume Studio
 
-A new Flutter project.
+A cross-platform Flutter resume builder designed to keep resumes clean, human-sounding, and free of awkward blank space.
 
-## Getting Started
+## Live Demo
 
-This project is a starting point for a Flutter application.
+Hosted via GitHub Pages at: `https://a-supercube.github.io/ReFill/`
 
-A few resources to get you started if this is your first Flutter project:
+## Features
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+- **16 Categorized Templates** with multi-category filtering (`Sleek`, `Modern`, `Minimal`, `Classic`, `Executive`, `Creative`, `Technical`, `Academic`, `ATS-Friendly`) across 8 distinct layouts.
+- **One-Time Details Entry**: Fill in your contact details, summary, experience, qualifications/education, optional projects, skills, certifications, and languages once and switch freely between templates.
+- **Clean Omission**: Blank dates and empty sections are omitted automatically without dangling separators or negative space.
+- **Proofreading, Conflict & Style Review**: Deterministic client-side checks for spelling typos, syntax slips, date conflicts/overlaps, duplicate entries, claimed-years mismatches, and generic/robotic phrasing, with one-click fixes.
+- **Multi-Format Export**: Export directly to selectable **PDF**, editable **DOCX (Word)**, print-ready **HTML**, **Markdown**, or **Plain Text** with neutral metadata and zero AI watermarks.
+- **Plain-Text Import**: Prefill details from an existing `.txt` or `.md` resume.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Local Development
+
+```bash
+flutter pub get
+flutter test
+flutter run -d chrome
+```
