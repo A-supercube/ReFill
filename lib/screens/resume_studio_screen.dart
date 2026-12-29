@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../models/resume_submission.dart';
 import '../models/resume_template.dart';
 import '../services/resume_exporter.dart';
 import '../services/resume_linter.dart';
+import '../widgets/refill_logo.dart';
 import '../widgets/resume_preview.dart';
 import '../widgets/template_gallery.dart';
 
@@ -17,17 +19,27 @@ typedef ResumeExportCallback = Future<Uri?> Function(
   ExportFormat format,
 );
 
+typedef PickedProfilePhoto = ({
+  Uint8List bytes,
+  String name,
+  String mimeType,
+});
+
+typedef ResumePhotoPickerCallback = Future<PickedProfilePhoto?> Function();
+
 class ResumeStudioScreen extends StatefulWidget {
   const ResumeStudioScreen({
     super.key,
     this.initialData,
     this.initialTemplate,
     this.onExport,
+    this.onPickPhoto,
   });
 
   final ResumeData? initialData;
   final ResumeTemplate? initialTemplate;
   final ResumeExportCallback? onExport;
+  final ResumePhotoPickerCallback? onPickPhoto;
 
   @override
   State<ResumeStudioScreen> createState() => _ResumeStudioScreenState();
@@ -126,6 +138,59 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
       });
     } catch (error) {
       _showMessage('Could not import file: $error');
+    }
+  }
+
+  String _photoMimeFromExtension(String? ext) {
+    switch (ext?.toLowerCase()) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'webp':
+        return 'image/webp';
+      default:
+        return 'image/png';
+    }
+  }
+
+  Future<void> _pickProfilePhoto() async {
+    try {
+      PickedProfilePhoto? photo;
+      if (widget.onPickPhoto != null) {
+        photo = await widget.onPickPhoto!();
+      } else {
+        final picked = await FilePicker.pickFile(
+          dialogTitle: 'Choose a profile photo',
+          type: FileType.custom,
+          allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+        );
+        if (picked == null) return;
+        final bytes = await picked.readAsBytes();
+        photo = (
+          bytes: bytes,
+          name: picked.name,
+          mimeType: _photoMimeFromExtension(picked.extension),
+        );
+      }
+
+      if (photo == null) return;
+      if (photo.bytes.length > 5 * 1024 * 1024) {
+        _showMessage(
+          'Photo is larger than 5 MB — consider a smaller image so exports stay fast.',
+        );
+        return;
+      }
+
+      _replaceData(
+        _data.copyWith(
+          photoBytes: photo.bytes,
+          photoName: photo.name,
+          photoMimeType: photo.mimeType,
+        ),
+      );
+      _showMessage('Added photo "${photo.name}".');
+    } catch (error) {
+      _showMessage('Could not load photo: $error');
     }
   }
 
@@ -457,6 +522,11 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
               );
             },
             onImportText: _importPlainTextResume,
+            onPickPhoto: _pickProfilePhoto,
+            onRemovePhoto: () {
+              _replaceData(_data.copyWith(clearPhoto: true));
+              _showMessage('Removed profile photo.');
+            },
             onLoadSample: () {
               _replaceData(ResumeData.sample(), bumpFormVersion: true);
               _showMessage('Loaded sample resume details.');
@@ -574,9 +644,12 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
       appBar: AppBar(
         title: const Row(
           children: [
-            Icon(Icons.description_outlined),
+            ReFillLogo(size: 30),
             SizedBox(width: 10),
-            Text('ReFill'),
+            Text(
+              'ReFill',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
             SizedBox(width: 8),
             Text(
               'Resume Studio',
@@ -692,6 +765,8 @@ class _DetailsForm extends StatelessWidget {
     required this.onAddEducation,
     required this.onAddProject,
     required this.onImportText,
+    required this.onPickPhoto,
+    required this.onRemovePhoto,
     required this.onLoadSample,
     required this.onClearAll,
   });
@@ -702,6 +777,8 @@ class _DetailsForm extends StatelessWidget {
   final VoidCallback onAddEducation;
   final VoidCallback onAddProject;
   final VoidCallback onImportText;
+  final VoidCallback onPickPhoto;
+  final VoidCallback onRemovePhoto;
   final VoidCallback onLoadSample;
   final VoidCallback onClearAll;
 
@@ -799,6 +876,112 @@ class _DetailsForm extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _sectionHeader('Personal Information'),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFD5DFDD)),
+                  ),
+                  child: Row(
+                    children: [
+                      if (data.hasPhoto)
+                        Container(
+                          key: const Key('editor-photo-thumb'),
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: theme.colorScheme.primary
+                                  .withValues(alpha: 0.5),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Image.memory(
+                            data.photoBytes!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Icon(Icons.broken_image_outlined),
+                          ),
+                        )
+                      else
+                        CircleAvatar(
+                          radius: 26,
+                          backgroundColor: theme.colorScheme.primaryContainer
+                              .withValues(alpha: 0.6),
+                          child: Icon(
+                            Icons.person_outline,
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              data.hasPhoto
+                                  ? (data.photoName ?? 'Profile Photo')
+                                  : 'Profile Photo (optional)',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              'JPG, PNG, or WebP · omitted cleanly if empty (many ATS roles prefer no photo).',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 11.5,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                OutlinedButton.icon(
+                                  key: const Key('pick-photo-button'),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                  ),
+                                  onPressed: onPickPhoto,
+                                  icon: const Icon(
+                                    Icons.add_a_photo_outlined,
+                                    size: 15,
+                                  ),
+                                  label: Text(
+                                    data.hasPhoto
+                                        ? 'Replace Photo'
+                                        : 'Add Photo',
+                                  ),
+                                ),
+                                if (data.hasPhoto)
+                                  TextButton.icon(
+                                    key: const Key('remove-photo-button'),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: onRemovePhoto,
+                                    icon: const Icon(Icons.close, size: 15),
+                                    label: const Text('Remove'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 _field(
                   keyName: 'input-fullName',
                   label: 'Full Name',

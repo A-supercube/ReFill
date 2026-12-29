@@ -76,6 +76,35 @@ class ResumePreview extends StatelessWidget {
     );
   }
 
+  Widget? _buildPhotoAvatar({double size = 68, bool circular = true}) {
+    final bytes = data.photoBytes;
+    if (bytes == null || bytes.isEmpty) return null;
+
+    final image = Image.memory(
+      bytes,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+    );
+
+    return Container(
+      key: const Key('preview-photo'),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: circular ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: circular ? null : BorderRadius.circular(10),
+        border: Border.all(
+          color: template.accentColor.withValues(alpha: 0.35),
+          width: 1.5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: image,
+    );
+  }
+
   Widget _buildHeader() {
     final isCentered = template.layout == TemplateLayout.centeredHeader;
     final hasBand = template.layout == TemplateLayout.bandedHeader;
@@ -83,8 +112,13 @@ class ResumePreview extends StatelessWidget {
     final name = data.fullName.trim().isEmpty ? 'Your Name' : data.fullName.trim();
     final isNamePlaceholder = data.fullName.trim().isEmpty;
     final contactLine = joinNonEmpty(data.contactItems, separator: '  •  ');
+    final avatar = _buildPhotoAvatar(
+      size: template.compactSpacing ? 58 : 68,
+      circular: template.layout != TemplateLayout.leftAccentBar &&
+          template.layout != TemplateLayout.compactGrid,
+    );
 
-    final inner = Column(
+    final textBlock = Column(
       crossAxisAlignment: isCentered
           ? CrossAxisAlignment.center
           : CrossAxisAlignment.start,
@@ -131,6 +165,28 @@ class ResumePreview extends StatelessWidget {
         ],
       ],
     );
+
+    final Widget inner;
+    if (avatar == null) {
+      inner = textBlock;
+    } else if (isCentered) {
+      inner = Column(
+        children: [
+          avatar,
+          const SizedBox(height: 10),
+          textBlock,
+        ],
+      );
+    } else {
+      inner = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(child: textBlock),
+          const SizedBox(width: 16),
+          avatar,
+        ],
+      );
+    }
 
     if (hasBand) {
       return Container(
@@ -570,6 +626,7 @@ class ResumePreview extends StatelessWidget {
     ];
 
     final name = data.fullName.trim().isEmpty ? 'Your Name' : data.fullName.trim();
+    final sidebarAvatar = _buildPhotoAvatar(size: 82, circular: true);
 
     return IntrinsicHeight(
       child: Row(
@@ -582,6 +639,10 @@ class ResumePreview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (sidebarAvatar != null) ...[
+                  sidebarAvatar,
+                  const SizedBox(height: 14),
+                ],
                 Text(
                   name,
                   style: _baseStyle(

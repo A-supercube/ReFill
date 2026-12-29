@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 /// A parsed resume date used for conflict and timeline checks.
 class ParsedResumeDate {
@@ -310,6 +311,9 @@ class ResumeData {
     this.address = '',
     this.website = '',
     this.summary = '',
+    this.photoBytes,
+    this.photoName,
+    this.photoMimeType,
     this.experiences = const [],
     this.educations = const [],
     this.projects = const [],
@@ -325,12 +329,17 @@ class ResumeData {
   final String address;
   final String website;
   final String summary;
+  final Uint8List? photoBytes;
+  final String? photoName;
+  final String? photoMimeType;
   final List<ExperienceEntry> experiences;
   final List<EducationEntry> educations;
   final List<ProjectEntry> projects;
   final String skillsText;
   final String certificationsText;
   final String languagesText;
+
+  bool get hasPhoto => photoBytes != null && photoBytes!.isNotEmpty;
 
   List<String> get contactItems => [
         phone.trim(),
@@ -452,6 +461,10 @@ class ResumeData {
     String? address,
     String? website,
     String? summary,
+    Uint8List? photoBytes,
+    String? photoName,
+    String? photoMimeType,
+    bool clearPhoto = false,
     List<ExperienceEntry>? experiences,
     List<EducationEntry>? educations,
     List<ProjectEntry>? projects,
@@ -467,6 +480,9 @@ class ResumeData {
       address: address ?? this.address,
       website: website ?? this.website,
       summary: summary ?? this.summary,
+      photoBytes: clearPhoto ? null : (photoBytes ?? this.photoBytes),
+      photoName: clearPhoto ? null : (photoName ?? this.photoName),
+      photoMimeType: clearPhoto ? null : (photoMimeType ?? this.photoMimeType),
       experiences: experiences ?? this.experiences,
       educations: educations ?? this.educations,
       projects: projects ?? this.projects,

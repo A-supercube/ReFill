@@ -10,6 +10,7 @@ export 'models/resume_template.dart';
 export 'screens/resume_studio_screen.dart';
 export 'services/resume_exporter.dart';
 export 'services/resume_linter.dart';
+export 'widgets/refill_logo.dart';
 
 class ReFillApp extends StatelessWidget {
   const ReFillApp({
@@ -17,11 +18,13 @@ class ReFillApp extends StatelessWidget {
     this.initialData,
     this.initialTemplate,
     this.onExport,
+    this.onPickPhoto,
   });
 
   final ResumeData? initialData;
   final ResumeTemplate? initialTemplate;
   final ResumeExportCallback? onExport;
+  final ResumePhotoPickerCallback? onPickPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +61,7 @@ class ReFillApp extends StatelessWidget {
         initialData: initialData,
         initialTemplate: initialTemplate,
         onExport: onExport,
+        onPickPhoto: onPickPhoto,
       ),
     );
   }

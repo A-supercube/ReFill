@@ -210,7 +210,35 @@ Future<Uint8List> buildResumePdf(
     final hasLeftBar = template.layout == TemplateLayout.leftAccentBar;
     final contactLine = joinNonEmpty(data.contactItems, separator: '  |  ');
 
-    final inner = pw.Column(
+    pw.MemoryImage? pdfPhoto;
+    if (data.hasPhoto) {
+      try {
+        pdfPhoto = pw.MemoryImage(data.photoBytes!);
+      } catch (_) {
+        pdfPhoto = null;
+      }
+    }
+
+    final photoSize = template.compactSpacing ? 48.0 : 56.0;
+    final photoWidget = pdfPhoto == null
+        ? null
+        : pw.Container(
+            width: photoSize,
+            height: photoSize,
+            decoration: pw.BoxDecoration(
+              borderRadius: pw.BorderRadius.circular(
+                isCentered ? photoSize / 2 : 6,
+              ),
+              border: pw.Border.all(color: accent, width: 0.8),
+            ),
+            child: pw.ClipRRect(
+              horizontalRadius: isCentered ? photoSize / 2 : 6,
+              verticalRadius: isCentered ? photoSize / 2 : 6,
+              child: pw.Image(pdfPhoto, fit: pw.BoxFit.cover),
+            ),
+          );
+
+    final textBlock = pw.Column(
       crossAxisAlignment: isCentered
           ? pw.CrossAxisAlignment.center
           : pw.CrossAxisAlignment.start,
@@ -244,6 +272,28 @@ Future<Uint8List> buildResumePdf(
         ],
       ],
     );
+
+    final pw.Widget inner;
+    if (photoWidget == null) {
+      inner = textBlock;
+    } else if (isCentered) {
+      inner = pw.Column(
+        children: [
+          photoWidget,
+          pw.SizedBox(height: 8),
+          textBlock,
+        ],
+      );
+    } else {
+      inner = pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.Expanded(child: textBlock),
+          pw.SizedBox(width: 14),
+          photoWidget,
+        ],
+      );
+    }
 
     if (hasBand) {
       return pw.Container(
@@ -591,12 +641,38 @@ String _docxFontName(TemplateFontFamily family) {
   }
 }
 
+({String ext, String mime})? _detectImageType(Uint8List bytes, String? hint) {
+  if (bytes.length >= 4 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47) {
+    return (ext: 'png', mime: 'image/png');
+  }
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8 &&
+      bytes[2] == 0xFF) {
+    return (ext: 'jpeg', mime: 'image/jpeg');
+  }
+  final lower = (hint ?? '').toLowerCase();
+  if (lower.contains('png')) return (ext: 'png', mime: 'image/png');
+  if (lower.contains('jpg') || lower.contains('jpeg')) {
+    return (ext: 'jpeg', mime: 'image/jpeg');
+  }
+  return null;
+}
+
 Uint8List buildResumeDocx(ResumeData data, ResumeTemplate template) {
   final fontName = _docxFontName(template.fontFamily);
   final primaryHex = template.primaryHex;
   final accentHex = template.accentHex;
   final name = data.fullName.trim().isEmpty ? 'Resume' : data.fullName.trim();
   final bodyBuf = StringBuffer();
+
+  final imageInfo = data.hasPhoto
+      ? _detectImageType(data.photoBytes!, data.photoMimeType ?? data.photoName)
+      : null;
 
   void addParagraph(
     String text, {
@@ -636,6 +712,32 @@ Uint8List buildResumeDocx(ResumeData data, ResumeTemplate template) {
     );
   }
 
+  void addPhotoParagraph({bool centered = false}) {
+    const emuSize = 762000; // ~0.83 in square portrait
+    final alignXml = centered ? '<w:jc w:val="center"/>' : '';
+    bodyBuf.write(
+      '<w:p>'
+      '<w:pPr>$alignXml<w:spacing w:before="0" w:after="80"/></w:pPr>'
+      '<w:r><w:drawing>'
+      '<wp:inline distT="0" distB="0" distL="0" distR="0">'
+      '<wp:extent cx="$emuSize" cy="$emuSize"/>'
+      '<wp:docPr id="1" name="Profile Photo"/>'
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+      '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+      '<pic:nvPicPr><pic:cNvPr id="0" name="profile_photo"/><pic:cNvPicPr/></pic:nvPicPr>'
+      '<pic:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$emuSize" cy="$emuSize"/></a:xfrm>'
+      '<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom></pic:spPr>'
+      '</pic:pic>'
+      '</a:graphicData>'
+      '</a:graphic>'
+      '</wp:inline>'
+      '</w:drawing></w:r>'
+      '</w:p>',
+    );
+  }
+
   void addHeading(String title) {
     final label = template.uppercaseSectionTitles ? title.toUpperCase() : title;
     addParagraph(
@@ -651,6 +753,9 @@ Uint8List buildResumeDocx(ResumeData data, ResumeTemplate template) {
   }
 
   final isCentered = template.layout == TemplateLayout.centeredHeader;
+  if (imageInfo != null) {
+    addPhotoParagraph(centered: isCentered);
+  }
   addParagraph(
     name,
     sizeHalfPts: template.compactSpacing ? 36 : 42,
@@ -781,7 +886,9 @@ Uint8List buildResumeDocx(ResumeData data, ResumeTemplate template) {
   }
 
   final documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+      ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+      ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
       '<w:body>'
       '${bodyBuf.toString()}'
       '<w:sectPr>'
@@ -791,11 +898,15 @@ Uint8List buildResumeDocx(ResumeData data, ResumeTemplate template) {
       '</w:body>'
       '</w:document>';
 
-  const contentTypesXml =
+  final imageTypeTag = imageInfo != null
+      ? '<Default Extension="${imageInfo.ext}" ContentType="${imageInfo.mime}"/>'
+      : '';
+  final contentTypesXml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
       '<Default Extension="xml" ContentType="application/xml"/>'
+      '$imageTypeTag'
       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
       '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
       '</Types>';
@@ -806,10 +917,14 @@ Uint8List buildResumeDocx(ResumeData data, ResumeTemplate template) {
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
       '</Relationships>';
 
-  const documentRelsXml =
+  final imageRelTag = imageInfo != null
+      ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/profile_photo.${imageInfo.ext}"/>'
+      : '';
+  final documentRelsXml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+      '$imageRelTag'
       '</Relationships>';
 
   final stylesXml =
@@ -832,6 +947,16 @@ Uint8List buildResumeDocx(ResumeData data, ResumeTemplate template) {
   addTextFile('word/_rels/document.xml.rels', documentRelsXml);
   addTextFile('word/styles.xml', stylesXml);
   addTextFile('word/document.xml', documentXml);
+  if (imageInfo != null) {
+    final photoBytes = data.photoBytes!;
+    archive.addFile(
+      ArchiveFile(
+        'word/media/profile_photo.${imageInfo.ext}',
+        photoBytes.length,
+        photoBytes,
+      ),
+    );
+  }
 
   return ZipEncoder().encodeBytes(archive);
 }
@@ -848,7 +973,8 @@ String buildResumeHtml(ResumeData data, ResumeTemplate template) {
     TemplateFontFamily.sans => '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   };
   final sectionTransform = template.uppercaseSectionTitles ? 'uppercase' : 'none';
-  final headerAlign = template.layout == TemplateLayout.centeredHeader ? 'center' : 'left';
+  final isCentered = template.layout == TemplateLayout.centeredHeader;
+  final headerAlign = isCentered ? 'center' : 'left';
   final b = StringBuffer();
 
   b.writeln('<!DOCTYPE html>');
@@ -858,7 +984,8 @@ String buildResumeHtml(ResumeData data, ResumeTemplate template) {
   b.writeln('<style>');
   b.writeln('body{font-family:$fontCss;color:#1f2937;background:#f3f4f6;margin:0;padding:32px;line-height:1.45;}');
   b.writeln('.page{max-width:794px;margin:0 auto;background:#fff;padding:${template.compactSpacing ? '36px 42px' : '48px 54px'};box-shadow:0 4px 20px rgba(0,0,0,.08);}');
-  b.writeln('header{text-align:$headerAlign;padding-bottom:14px;margin-bottom:20px;border-bottom:2px solid #${template.primaryHex};}');
+  b.writeln('header{text-align:$headerAlign;padding-bottom:14px;margin-bottom:20px;border-bottom:2px solid #${template.primaryHex};${isCentered ? '' : 'display:flex;align-items:center;justify-content:space-between;gap:18px;'}}');
+  b.writeln('.photo{width:76px;height:76px;object-fit:cover;border-radius:${isCentered ? '50%' : '10px'};border:2px solid #${template.accentHex}55;${isCentered ? 'margin-bottom:10px;' : 'flex-shrink:0;'}}');
   b.writeln('h1{margin:0;font-size:${template.compactSpacing ? '26px' : '30px'};color:#${template.primaryHex};}');
   b.writeln('.headline{margin:4px 0 0;font-size:14px;font-weight:600;color:#${template.accentHex};}');
   b.writeln('.contact{margin:8px 0 0;font-size:12px;color:#4b5563;}');
@@ -874,7 +1001,13 @@ String buildResumeHtml(ResumeData data, ResumeTemplate template) {
   b.writeln('@media print{body{background:#fff;padding:0;}.page{box-shadow:none;padding:0;}}');
   b.writeln('</style></head><body><main class="page">');
 
+  final photoTag = data.hasPhoto
+      ? '<img class="photo" alt="${_escapeHtml(name)}" src="data:${_escapeHtml(data.photoMimeType ?? 'image/png')};base64,${base64Encode(data.photoBytes!)}">'
+      : '';
+
   b.writeln('<header>');
+  if (isCentered && photoTag.isNotEmpty) b.writeln(photoTag);
+  b.writeln('<div>');
   b.writeln('<h1>${_escapeHtml(name)}</h1>');
   if (data.headline.trim().isNotEmpty) {
     b.writeln('<div class="headline">${_escapeHtml(data.headline.trim())}</div>');
@@ -882,6 +1015,8 @@ String buildResumeHtml(ResumeData data, ResumeTemplate template) {
   if (data.contactItems.isNotEmpty) {
     b.writeln('<div class="contact">${data.contactItems.map(_escapeHtml).join(' &nbsp;|&nbsp; ')}</div>');
   }
+  b.writeln('</div>');
+  if (!isCentered && photoTag.isNotEmpty) b.writeln(photoTag);
   b.writeln('</header>');
 
   if (data.summary.trim().isNotEmpty) {

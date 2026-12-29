@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
@@ -272,6 +273,89 @@ void main() {
         find.text('Exported ananya_nair_resume.docx successfully.'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('renders ReFillLogo and supports adding and removing a photo',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final samplePng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+
+      await tester.pumpWidget(
+        ReFillApp(
+          onPickPhoto: () async => (
+            bytes: Uint8List.fromList(samplePng),
+            name: 'avatar.png',
+            mimeType: 'image/png',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReFillLogo), findsOneWidget);
+      expect(find.byKey(const Key('preview-photo')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-details')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('pick-photo-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('editor-photo-thumb')), findsOneWidget);
+      expect(find.byKey(const Key('preview-photo')), findsOneWidget);
+      expect(find.text('avatar.png'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('remove-photo-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('editor-photo-thumb')), findsNothing);
+      expect(find.byKey(const Key('preview-photo')), findsNothing);
+    });
+  });
+
+  group('Profile photo exports', () {
+    final samplePng = Uint8List.fromList(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      ),
+    );
+
+    test('embeds photo cleanly in PDF, DOCX, and HTML outputs', () async {
+      final data = ResumeData.sample().copyWith(
+        photoBytes: samplePng,
+        photoName: 'portrait.png',
+        photoMimeType: 'image/png',
+      );
+
+      final pdfBytes = await buildResumePdf(data, kResumeTemplates.first);
+      expect(ascii.decode(pdfBytes.take(5).toList()), '%PDF-');
+      final pdfNoPhoto = await buildResumePdf(
+        ResumeData.sample(),
+        kResumeTemplates.first,
+      );
+      expect(pdfBytes.length, greaterThan(pdfNoPhoto.length));
+
+      final docxBytes = buildResumeDocx(data, kResumeTemplates.first);
+      final archive = ZipDecoder().decodeBytes(docxBytes);
+      final names = archive.files.map((f) => f.name).toSet();
+      expect(names, contains('word/media/profile_photo.png'));
+      final docXml = utf8.decode(
+        archive.files.firstWhere((f) => f.name == 'word/document.xml').content,
+      );
+      expect(docXml, contains('<w:drawing>'));
+      final relsXml = utf8.decode(
+        archive.files
+            .firstWhere((f) => f.name == 'word/_rels/document.xml.rels')
+            .content,
+      );
+      expect(relsXml, contains('media/profile_photo.png'));
+
+      final html = buildResumeHtml(data, kResumeTemplates.first);
+      expect(html, contains('data:image/png;base64,'));
     });
   });
 }
