@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 import 'models/resume_data.dart';
 import 'models/resume_template.dart';
 import 'screens/resume_studio_screen.dart';
+import 'widgets/ai_assistant_pane.dart';
 
 export 'models/resume_data.dart';
 export 'models/resume_submission.dart';
 export 'models/resume_template.dart';
 export 'screens/resume_studio_screen.dart';
+export 'services/ai_assistant.dart';
 export 'services/resume_exporter.dart';
 export 'services/resume_linter.dart';
+export 'widgets/ai_assistant_pane.dart';
 export 'widgets/refill_logo.dart';
 
 class ReFillApp extends StatelessWidget {
@@ -19,12 +22,14 @@ class ReFillApp extends StatelessWidget {
     this.initialTemplate,
     this.onExport,
     this.onPickPhoto,
+    this.onGenerateAiProposal,
   });
 
   final ResumeData? initialData;
   final ResumeTemplate? initialTemplate;
   final ResumeExportCallback? onExport;
   final ResumePhotoPickerCallback? onPickPhoto;
+  final AiProposalGenerator? onGenerateAiProposal;
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +67,7 @@ class ReFillApp extends StatelessWidget {
         initialTemplate: initialTemplate,
         onExport: onExport,
         onPickPhoto: onPickPhoto,
+        onGenerateAiProposal: onGenerateAiProposal,
       ),
     );
   }

@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import '../models/resume_data.dart';
 import '../models/resume_submission.dart';
 import '../models/resume_template.dart';
+import '../services/ai_assistant.dart';
 import '../services/resume_exporter.dart';
 import '../services/resume_linter.dart';
+import '../widgets/ai_assistant_pane.dart';
 import '../widgets/refill_logo.dart';
 import '../widgets/resume_preview.dart';
 import '../widgets/template_gallery.dart';
@@ -34,12 +36,14 @@ class ResumeStudioScreen extends StatefulWidget {
     this.initialTemplate,
     this.onExport,
     this.onPickPhoto,
+    this.onGenerateAiProposal,
   });
 
   final ResumeData? initialData;
   final ResumeTemplate? initialTemplate;
   final ResumeExportCallback? onExport;
   final ResumePhotoPickerCallback? onPickPhoto;
+  final AiProposalGenerator? onGenerateAiProposal;
 
   @override
   State<ResumeStudioScreen> createState() => _ResumeStudioScreenState();
@@ -50,10 +54,11 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
   late ResumeTemplate _selectedTemplate;
   final Set<TemplateCategory> _activeCategories = {};
   IssueCategory? _issueFilter;
-  int _activeTab = 0; // 0: Templates, 1: Details, 2: Review, 3: Preview (narrow)
+  int _activeTab = 0; // 0: Templates, 1: Details, 2: AI, 3: Review, 4: Preview (narrow)
   int _idCounter = 100;
   bool _isExporting = false;
   int _formVersion = 0;
+  AiConnectionConfig? _aiConnection;
 
   @override
   void initState() {
@@ -449,7 +454,7 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
   }
 
   Widget _buildActiveEditorPane(List<ResumeIssue> issues, {required bool showPreviewTab}) {
-    final safeTab = (!showPreviewTab && _activeTab == 3) ? 0 : _activeTab;
+    final safeTab = (!showPreviewTab && _activeTab == 4) ? 0 : _activeTab;
 
     return switch (safeTab) {
       0 => SingleChildScrollView(
@@ -538,6 +543,17 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
           ),
         ),
       2 => SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: AiAssistantPane(
+            data: _data,
+            connection: _aiConnection,
+            onConnectionChanged: (cfg) => setState(() => _aiConnection = cfg),
+            onApplyData: (next) => _replaceData(next, bumpFormVersion: true),
+            onMessage: _showMessage,
+            onGenerateProposal: widget.onGenerateAiProposal,
+          ),
+        ),
+      3 => SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: _ReviewPane(
             data: _data,
@@ -704,6 +720,12 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
                 const SizedBox(width: 4),
                 _buildTabButton(
                   index: 2,
+                  icon: Icons.auto_awesome_outlined,
+                  label: 'AI',
+                ),
+                const SizedBox(width: 4),
+                _buildTabButton(
+                  index: 3,
                   icon: Icons.fact_check_outlined,
                   label: 'Review',
                   badgeCount: issueCount,
@@ -711,7 +733,7 @@ class _ResumeStudioScreenState extends State<ResumeStudioScreen> {
                 if (!isWide) ...[
                   const SizedBox(width: 4),
                   _buildTabButton(
-                    index: 3,
+                    index: 4,
                     icon: Icons.visibility_outlined,
                     label: 'Preview',
                   ),

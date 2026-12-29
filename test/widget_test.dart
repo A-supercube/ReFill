@@ -5,6 +5,8 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_sample_project/app.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   group('Templates & filtering', () {
@@ -356,6 +358,215 @@ void main() {
 
       final html = buildResumeHtml(data, kResumeTemplates.first);
       expect(html, contains('data:image/png;base64,'));
+    });
+  });
+
+  group('AI assistant & free chat handoff', () {
+    test('buildWebHandoffPrompt includes human-style rules and user notes', () {
+      final prompt = buildWebHandoffPrompt(
+        currentData: ResumeData.sample(),
+        userRequest: 'Worked at Pine Labs as a backend engineer.',
+      );
+      expect(prompt, contains('Avoid robotic or cliché words'));
+      expect(prompt, contains('Ananya Nair'));
+      expect(prompt, contains('Pine Labs'));
+    });
+
+    test('parseAiResumeProposal handles fenced JSON and preserves photo', () {
+      final samplePng = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]);
+      final current = ResumeData.sample().copyWith(
+        photoBytes: samplePng,
+        photoName: 'me.png',
+        photoMimeType: 'image/png',
+      );
+      const rawReply = '''
+Here is your updated resume:
+```json
+{
+  "changeSummary": "Tightened the summary and kept wording natural.",
+  "notes": ["Consider adding dates for your latest role."],
+  "resume": {
+    "fullName": "Ananya Nair",
+    "headline": "Senior Product Engineer",
+    "summary": "Engineer building reliable mobile and web products.",
+    "skillsText": "Flutter, Dart, SQLite"
+  }
+}
+```
+''';
+
+      final proposal = parseAiResumeProposal(
+        rawResponse: rawReply,
+        currentData: current,
+      );
+
+      expect(proposal.changeSummary, contains('Tightened the summary'));
+      expect(proposal.followUpNotes, hasLength(1));
+      expect(proposal.proposedData.headline, 'Senior Product Engineer');
+      expect(proposal.proposedData.photoBytes, samplePng);
+      expect(proposal.proposedData.photoName, 'me.png');
+    });
+
+    test('AiResumeClient calls Gemini, Claude, and OpenAI-compatible endpoints',
+        () async {
+      final capturedRequests = <http.Request>[];
+      final mockClient = MockClient((req) async {
+        capturedRequests.add(req);
+        if (req.url.host.contains('googleapis.com')) {
+          return http.Response(
+            jsonEncode({
+              'candidates': [
+                {
+                  'content': {
+                    'parts': [
+                      {
+                        'text': jsonEncode({
+                          'changeSummary': 'Gemini edit',
+                          'notes': [],
+                          'resume': {'summary': 'Updated by Gemini.'},
+                        }),
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (req.url.host.contains('anthropic.com')) {
+          return http.Response(
+            jsonEncode({
+              'content': [
+                {
+                  'text': jsonEncode({
+                    'changeSummary': 'Claude edit',
+                    'notes': [],
+                    'resume': {'summary': 'Updated by Claude.'},
+                  }),
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content': jsonEncode({
+                    'changeSummary': 'OpenAI edit',
+                    'notes': [],
+                    'resume': {'summary': 'Updated by OpenAI.'},
+                  }),
+                },
+              },
+            ],
+          }),
+          200,
+        );
+      });
+
+      final client = AiResumeClient(httpClient: mockClient);
+
+      final gemini = await client.generateProposal(
+        config: const AiConnectionConfig(
+          provider: AiProvider.gemini,
+          apiKey: 'test-gemini-key',
+          model: 'gemini-2.5-flash',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        ),
+        currentData: ResumeData.sample(),
+        userRequest: 'Polish summary',
+      );
+      expect(gemini.proposedData.summary, 'Updated by Gemini.');
+
+      final claude = await client.generateProposal(
+        config: const AiConnectionConfig(
+          provider: AiProvider.claude,
+          apiKey: 'test-claude-key',
+          model: 'claude-sonnet-4-20250514',
+          baseUrl: 'https://api.anthropic.com/v1',
+        ),
+        currentData: ResumeData.sample(),
+        userRequest: 'Polish summary',
+      );
+      expect(claude.proposedData.summary, 'Updated by Claude.');
+      expect(
+        capturedRequests[1].headers['anthropic-dangerous-direct-browser-access'],
+        'true',
+      );
+
+      final openai = await client.generateProposal(
+        config: const AiConnectionConfig(
+          provider: AiProvider.openai,
+          apiKey: 'test-openai-key',
+          model: 'gpt-4o-mini',
+          baseUrl: 'https://api.openai.com/v1',
+        ),
+        currentData: ResumeData.sample(),
+        userRequest: 'Polish summary',
+      );
+      expect(openai.proposedData.summary, 'Updated by OpenAI.');
+    });
+
+    testWidgets('AI tab connects provider, reviews proposal, and applies changes',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ReFillApp(
+          onGenerateAiProposal: (config, data, prompt) async =>
+              ResumeAiProposal(
+            proposedData: data.copyWith(
+              summary: 'Practical engineer who builds fast mobile apps.',
+            ),
+            changeSummary: 'Rewrote summary in plainer words.',
+            followUpNotes: const ['Everything dates cleanly.'],
+            rawResponse: '{}',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('tab-ai')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('ai-api-key-input')),
+        'fake-session-key',
+      );
+      await tester.tap(find.byKey(const Key('ai-connect-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ai-connected-badge')), findsOneWidget);
+
+      final promptField = find.byKey(const Key('ai-prompt-input'));
+      await tester.ensureVisible(promptField);
+      await tester.enterText(
+        promptField,
+        'Make my summary simpler and more natural.',
+      );
+      final generateBtn = find.byKey(const Key('ai-generate-button'));
+      await tester.ensureVisible(generateBtn);
+      await tester.tap(generateBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('ai-proposal-card')), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+      final applyBtn = find.byKey(const Key('ai-apply-button'));
+      await tester.ensureVisible(applyBtn);
+      await tester.tap(applyBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Practical engineer who builds fast mobile apps.'),
+        findsOneWidget,
+      );
     });
   });
 }
